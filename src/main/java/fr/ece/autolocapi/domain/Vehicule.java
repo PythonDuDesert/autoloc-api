@@ -32,6 +32,10 @@ public class Vehicule {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private StatutVehicule statut;
+
+    /** Nom du fichier de la photo envoyée (dans autoloc.photos.dir), ou null. */
+    @Column(length = 255)
+    private String photo;
     @ManyToOne(fetch = FetchType.LAZY)
     private Agence agence;
 

@@ -33,7 +33,7 @@ const Api = {
       headers.set(key, value);
     });
 
-    if (options.body && typeof options.body !== "string") {
+    if (options.body && !(options.body instanceof FormData) && typeof options.body !== "string") {
       headers.set("Content-Type", "application/json");
       options.body = JSON.stringify(options.body);
     }
