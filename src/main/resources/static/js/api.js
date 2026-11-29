@@ -1,16 +1,14 @@
 const AUTH_KEY = "autoloc_auth";
 
 const Api = {
-  // Jeton HTTP Basic conservé dans sessionStorage : propre à l'onglet, effacé à sa fermeture
-  // ou au clic sur « Quitter ». Sans cela, un simple rechargement de la page perdait la connexion.
+  // JWT conservé uniquement dans sessionStorage :
+  // il est propre à l'onglet et supprimé à sa fermeture.
   token: sessionStorage.getItem(AUTH_KEY),
   user: null,
 
-  setCredentials(username, password) {
-    this.token = btoa(
-      unescape(encodeURIComponent(username + ":" + password))
-    );
-    sessionStorage.setItem(AUTH_KEY, this.token);
+  setToken(token) {
+    this.token = token;
+    sessionStorage.setItem(AUTH_KEY, token);
   },
 
   clear() {
@@ -22,13 +20,18 @@ const Api = {
 
   authHeader() {
     if (!this.token) return {};
-    return { Authorization: "Basic " + this.token };
+
+    return {
+      Authorization: "Bearer " + this.token
+    };
   },
 
   async request(path, options = {}) {
     const headers = new Headers(options.headers || {});
+
     headers.set("Accept", "application/json");
 
+    // Ajout automatique du JWT à toutes les requêtes protégées
     Object.entries(this.authHeader()).forEach(([key, value]) => {
       headers.set(key, value);
     });
@@ -38,7 +41,10 @@ const Api = {
       options.body = JSON.stringify(options.body);
     }
 
-    const response = await fetch(path, { ...options, headers });
+    const response = await fetch(path, {
+      ...options,
+      headers
+    });
 
     let body = null;
     const text = await response.text();
@@ -51,19 +57,30 @@ const Api = {
       }
     }
 
+    // JWT absent, invalide ou expiré
     if (response.status === 401) {
-      if (this.user) window.dispatchEvent(new Event("autoloc:logout"));
-      throw new ApiError(401, "Authentification requise.");
+      if (this.user) {
+        window.dispatchEvent(new Event("autoloc:logout"));
+      }
+
+      throw new ApiError(
+          401,
+          "Authentification requise."
+      );
     }
 
+    // JWT valide mais rôle insuffisant
     if (response.status === 403) {
-      throw new ApiError(403, "Accès interdit pour votre rôle.");
+      throw new ApiError(
+          403,
+          "Accès interdit pour votre rôle."
+      );
     }
 
     if (!response.ok) {
       throw new ApiError(
-        response.status,
-        body?.message || body || "Erreur serveur."
+          response.status,
+          body?.message || body || "Erreur serveur."
       );
     }
 
@@ -71,29 +88,46 @@ const Api = {
   },
 
   async login(username, password) {
-    this.setCredentials(username, password);
 
-    await this.request("/api/hello");
+    // Appel du nouvel endpoint JWT
+    const response = await this.request(
+        "/api/auth/login",
+        {
+          method: "POST",
+          body: {
+            username,
+            password
+          }
+        }
+    );
 
-    let role = "USER";
+    // Le backend retourne :
+    // token, type, expiresIn, username, role
+    this.setToken(response.token);
 
-    try {
-      await this.request("/api/admin/report");
-      role = "ADMIN";
-    } catch (error) {
-      if (error.status !== 403) throw error;
-    }
+    this.user = {
+      username: response.username,
+      role: response.role
+    };
 
-    this.user = { username, role };
-    sessionStorage.setItem("autoloc_user", JSON.stringify(this.user));
+    sessionStorage.setItem(
+        "autoloc_user",
+        JSON.stringify(this.user)
+    );
   },
 
   async register(username, password) {
-    return this.request("/api/public/register", {
-      method: "POST",
-      body: { username, password },
-    });
-  },
+    return this.request(
+        "/api/public/register",
+        {
+          method: "POST",
+          body: {
+            username,
+            password
+          }
+        }
+    );
+  }
 };
 
 class ApiError extends Error {
@@ -103,4 +137,7 @@ class ApiError extends Error {
   }
 }
 
-export { Api, ApiError };
+export {
+  Api,
+  ApiError
+};
