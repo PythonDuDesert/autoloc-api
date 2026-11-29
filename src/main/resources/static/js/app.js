@@ -395,7 +395,7 @@ const App = {
 
     element.innerHTML = list.map((vehicle) => `
       <article class="card vehicle-card">
-        <div class="vehicle-top">🚗${this.vehicleImg(vehicle)}</div>
+        <div class="vehicle-top">${this.vehicleImg(vehicle)}</div>
         <h3>${vehicle.marque || "Véhicule"} ${vehicle.modele || ""}</h3>
 
         <div class="vehicle-meta">
@@ -444,7 +444,7 @@ const App = {
 
       <div class="detail">
         <div class="card detail-main">
-           <div class="car">🚗${this.vehicleImg(vehicle)}</div>
+           <div class="car">${this.vehicleImg(vehicle)}</div>
 
           <div class="detail-list">
             ${this.detailItem("Immatriculation", vehicle.immatriculation)}
@@ -501,12 +501,26 @@ const App = {
   vehicleImg(vehicle) {
     const slug = `${vehicle.marque || ""}-${vehicle.modele || ""}`
         .toLowerCase()
-        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "");
-    return `<img src="/images/vehicules/${slug}.jpg"
-                 alt="${vehicle.marque || ""} ${vehicle.modele || ""}"
-                 loading="lazy" onerror="this.remove()">`;
+
+    return `
+        <img
+            src="/images/${slug}.jpg"
+            alt="${vehicle.marque || ""} ${vehicle.modele || ""}"
+            loading="lazy"
+            onerror="
+                if (!this.dataset.fallback) {
+                    this.dataset.fallback = '1';
+                    this.src = '/images/vehicules/${slug}.jpg';
+                } else {
+                    this.style.display = 'none';
+                }
+            "
+        >
+    `;
   },
   today() {
     return new Date().toLocaleDateString("sv-SE"); // AAAA-MM-JJ, date locale

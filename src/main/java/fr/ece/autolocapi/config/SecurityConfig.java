@@ -56,7 +56,8 @@ public class SecurityConfig {
                                 "/favicon.ico",
                                 "/css/**",
                                 "/js/**",
-                                "/img/**"
+                                "/img/**",
+                                "/images/**"
                         ).permitAll()
 
                         // Authentification publique
