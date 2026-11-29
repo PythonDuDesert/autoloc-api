@@ -1,17 +1,25 @@
 package fr.ece.autolocapi.config;
 
+import fr.ece.autolocapi.service.UtilisateurUserDetailsService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import java.util.List;
 
 @Configuration
+@RequiredArgsConstructor
 public class SecurityConfig {
+    private final UtilisateurUserDetailsService userDetailsService;
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -19,50 +27,74 @@ public class SecurityConfig {
     }
 
     @Bean
+    public DaoAuthenticationProvider authenticationProvider() {
+        DaoAuthenticationProvider provider =
+                new DaoAuthenticationProvider(userDetailsService);
+
+        provider.setPasswordEncoder(passwordEncoder());
+
+        return provider;
+    }
+
+    @Bean
+    public AuthenticationManager authenticationManager(
+            AuthenticationConfiguration configuration)
+            throws Exception {
+
+        return configuration.getAuthenticationManager();
+    }
+
+    @Bean
     public SecurityFilterChain filterChain(HttpSecurity http)
-            throws Exception {http.csrf(csrf -> csrf.disable()).authorizeHttpRequests(auth -> auth
-                        // Frontend
+            throws Exception {
+        http.csrf(csrf -> csrf.disable()).sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        // Authentification publique
                         .requestMatchers(
-                                "/",
-                                "/index.html",
-                                "/css/**",
-                                "/js/**",
-                                "/images/**",
-                                "/static/**",
-                                "/favicon.ico"
+                                "/api/auth/login",
+                                "/api/public/**"
                         ).permitAll()
-                        // Actuator
+
+                        // Monitoring
                         .requestMatchers(
                                 "/actuator/health",
                                 "/actuator/prometheus"
                         ).permitAll()
-                        // Authentification publique
-                        .requestMatchers("/api/public/**").permitAll()
-                        // Administration
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        // Données de gestion (données personnelles, finances) : ADMIN uniquement.
-                        // L inscription est publique : sans ces règles, tout nouveau compte USER
-                        // pourrait lire la liste complète des clients.
-                        .requestMatchers(
-                                "/api/clients/**",
-                                "/api/agences/**",
-                                "/api/contrats/**",
-                                "/api/paiements/**",
-                                "/api/maintenances/**",
-                                "/api/reservations/**"
-                        ).hasRole("ADMIN")
-                        // Catalogue véhicules : lecture pour tous, écriture ADMIN
-                        .requestMatchers(HttpMethod.POST, "/api/vehicules/**", "/api/equipements/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/vehicules/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/vehicules/**", "/api/equipements/**").hasRole("ADMIN")
-                        // Confirmer / terminer une réservation : ADMIN (l annulation reste ouverte à USER)
-                        .requestMatchers(HttpMethod.PATCH, "/api/reservations/*/statut").hasRole("ADMIN")
-                        // API authentifiée
-                        .requestMatchers("/api/**").hasAnyRole("USER", "ADMIN")
-                        .anyRequest().authenticated()
-                )
-                .httpBasic(basic -> basic.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
 
+                        // Administration
+                        .requestMatchers("/api/admin/**")
+                        .hasRole("ADMIN")
+
+                        // API utilisateur
+                        .requestMatchers("/api/**")
+                        .hasAnyRole("USER", "ADMIN")
+
+                        .anyRequest()
+                        .authenticated()
+                )
+                .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
         return http.build();
+    }
+
+    @Bean
+    public JwtAuthenticationConverter jwtAuthenticationConverter() {
+
+        JwtAuthenticationConverter converter =
+                new JwtAuthenticationConverter();
+
+        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+
+            String role = jwt.getClaimAsString("role");
+
+            if (role == null || role.isBlank()) {
+                return List.of();
+            }
+
+            return List.of(
+                    new SimpleGrantedAuthority("ROLE_" + role)
+            );
+        });
+
+        return converter;
     }
 }
