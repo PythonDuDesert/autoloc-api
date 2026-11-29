@@ -49,13 +49,23 @@ public class SecurityConfig {
             throws Exception {
         http.csrf(csrf -> csrf.disable()).sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // Frontend public
+                        .requestMatchers(
+                                "/",
+                                "/index.html",
+                                "/favicon.ico",
+                                "/css/**",
+                                "/js/**",
+                                "/img/**"
+                        ).permitAll()
+
                         // Authentification publique
                         .requestMatchers(
                                 "/api/auth/login",
                                 "/api/public/**"
                         ).permitAll()
 
-                        // Monitoring
+                        // Monitoring public
                         .requestMatchers(
                                 "/actuator/health",
                                 "/actuator/prometheus"
@@ -65,10 +75,11 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/**")
                         .hasRole("ADMIN")
 
-                        // API utilisateur
+                        // API authentifiée
                         .requestMatchers("/api/**")
                         .hasAnyRole("USER", "ADMIN")
 
+                        // Tout le reste
                         .anyRequest()
                         .authenticated()
                 )
