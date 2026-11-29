@@ -15,6 +15,8 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
@@ -27,30 +29,47 @@ public class JwtConfig {
     private String privateKeyPath;
     @Value("${jwt.public-key-path:src/main/resources/keys/public.pem}")
     private String publicKeyPath;
+    /** Paire RSA : lue depuis les .pem s'ils existent, sinon générée au démarrage. */
     @Bean
-    public RSAPrivateKey rsaPrivateKey() throws Exception {
-        String key = Files.readString(Path.of(privateKeyPath))
-                .replace("-----BEGIN PRIVATE KEY-----", "")
-                .replace("-----END PRIVATE KEY-----", "")
-                .replaceAll("\\s", "");
-        byte[] decoded = Base64.getDecoder().decode(key);
-        PKCS8EncodedKeySpec spec = new PKCS8EncodedKeySpec(decoded);
-        return (RSAPrivateKey) KeyFactory
-                .getInstance("RSA")
-                .generatePrivate(spec);
+    public KeyPair jwtKeyPair() throws Exception {
+        Path privatePath = Path.of(privateKeyPath);
+        Path publicPath = Path.of(publicKeyPath);
+        if (Files.exists(privatePath) && Files.exists(publicPath)) {
+            return new KeyPair(readPublicKey(publicPath), readPrivateKey(privatePath));
+        }
+        // Projet récupéré sans private.pem (non versionnée) : clé temporaire,
+        // les tokens sont simplement invalidés à chaque redémarrage.
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        return generator.generateKeyPair();
     }
 
     @Bean
-    public RSAPublicKey rsaPublicKey() throws Exception {
-        String key = Files.readString(Path.of(publicKeyPath))
+    public RSAPrivateKey rsaPrivateKey(KeyPair jwtKeyPair) {
+        return (RSAPrivateKey) jwtKeyPair.getPrivate();
+    }
+
+    @Bean
+    public RSAPublicKey rsaPublicKey(KeyPair jwtKeyPair) {
+        return (RSAPublicKey) jwtKeyPair.getPublic();
+    }
+
+    private static RSAPrivateKey readPrivateKey(Path path) throws Exception {
+        String key = Files.readString(path)
+                .replace("-----BEGIN PRIVATE KEY-----", "")
+                .replace("-----END PRIVATE KEY-----", "")
+                .replaceAll("\\s", "");
+        return (RSAPrivateKey) KeyFactory.getInstance("RSA")
+                .generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(key)));
+    }
+
+    private static RSAPublicKey readPublicKey(Path path) throws Exception {
+        String key = Files.readString(path)
                 .replace("-----BEGIN PUBLIC KEY-----", "")
                 .replace("-----END PUBLIC KEY-----", "")
                 .replaceAll("\\s", "");
-        byte[] decoded = Base64.getDecoder().decode(key);
-        X509EncodedKeySpec spec = new X509EncodedKeySpec(decoded);
-        return (RSAPublicKey) KeyFactory
-                .getInstance("RSA")
-                .generatePublic(spec);
+        return (RSAPublicKey) KeyFactory.getInstance("RSA")
+                .generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(key)));
     }
 
     @Bean

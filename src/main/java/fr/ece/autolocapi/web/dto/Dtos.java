@@ -57,12 +57,13 @@ public final class Dtos {
 
     public record VehiculeDto(Long idVehicule, String immatriculation, String marque, String modele,
                               CategorieVehicule categorie, BigDecimal tarifJournalier, StatutVehicule statut,
-                              AgenceRef agence, List<EquipementDto> equipements) {
+                              AgenceRef agence, List<EquipementDto> equipements, String photoUrl) {
         public static VehiculeDto from(Vehicule v) {
             return new VehiculeDto(v.getIdVehicule(), v.getImmatriculation(), v.getMarque(), v.getModele(),
                     v.getCategorie(), v.getTarifJournalier(), v.getStatut(), AgenceRef.from(v.getAgence()),
                     v.getEquipements().stream().map(EquipementDto::from)
-                            .sorted(Comparator.comparing(EquipementDto::libelle)).toList());
+                            .sorted(Comparator.comparing(EquipementDto::libelle)).toList(),
+                    v.getPhoto() == null ? null : "/photos/" + v.getPhoto());
         }
     }
 

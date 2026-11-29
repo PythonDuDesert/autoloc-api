@@ -33,3 +33,6 @@ build/
 .vscode/
 
 src/main/resources/keys/private.pem
+
+### Photos envoyées ###
+uploads/

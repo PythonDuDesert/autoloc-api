@@ -4,6 +4,7 @@ import fr.ece.autolocapi.service.UtilisateurUserDetailsService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -57,7 +58,8 @@ public class SecurityConfig {
                                 "/css/**",
                                 "/js/**",
                                 "/img/**",
-                                "/images/**"
+                                "/images/**",
+                                "/photos/**"
                         ).permitAll()
 
                         // Authentification publique
@@ -75,6 +77,25 @@ public class SecurityConfig {
                         // Administration
                         .requestMatchers("/api/admin/**")
                         .hasRole("ADMIN")
+
+                        // Données de gestion (données personnelles, finances) : ADMIN uniquement.
+                        // L'inscription est publique : sans ces règles, tout nouveau compte USER
+                        // pourrait lire la liste des clients ou modifier le catalogue.
+                        .requestMatchers(
+                                "/api/clients/**",
+                                "/api/agences/**",
+                                "/api/contrats/**",
+                                "/api/paiements/**",
+                                "/api/maintenances/**"
+                        ).hasRole("ADMIN")
+
+                        // Catalogue : lecture pour tous, écriture ADMIN
+                        .requestMatchers(HttpMethod.POST, "/api/vehicules/**", "/api/equipements/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/vehicules/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/vehicules/**", "/api/equipements/**").hasRole("ADMIN")
+
+                        // Confirmer / terminer une réservation : ADMIN
+                        .requestMatchers(HttpMethod.PATCH, "/api/reservations/*/statut").hasRole("ADMIN")
 
                         // API authentifiée
                         .requestMatchers("/api/**")

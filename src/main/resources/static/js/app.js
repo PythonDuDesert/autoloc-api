@@ -335,10 +335,11 @@ const App = {
       <div class="section-head">
         <div>
           <h2>Véhicules</h2>
-          <p class="muted">
-            Consultez les véhicules.
-          </p>
+          <p class="muted">${this.isAdmin()
+            ? "Gérez le catalogue : ajout, modification, suppression."
+            : "Consultez les véhicules."}</p>
         </div>
+        ${this.isAdmin() ? `<button class="btn primary" id="addVehicle">+ Ajouter un véhicule</button>` : ""}
       </div>
 
       <div class="toolbar">
@@ -356,6 +357,8 @@ const App = {
         <div class="loading">Chargement…</div>
       </div>
     `;
+
+    document.getElementById("addVehicle")?.addEventListener("click", () => this.vehicleForm());
 
     try {
       const data = await Api.request(resources.vehicles.path);
@@ -437,9 +440,12 @@ const App = {
           <p class="muted">Fiche véhicule</p>
         </div>
 
-        <button class="btn secondary" onclick="App.go('vehicles')">
-          ← Retour
-        </button>
+        <div class="head-actions">
+          ${this.isAdmin() ? `
+            <button class="btn secondary" id="editVehicle">Modifier</button>
+            <button class="btn danger" id="deleteVehicle">Supprimer</button>` : ""}
+          <button class="btn secondary" onclick="App.go('vehicles')">← Retour</button>
+        </div>
       </div>
 
       <div class="detail">
@@ -496,31 +502,213 @@ const App = {
     `;
 
     this.bindReserveForm(vehicle);
+    this.bindAdminVehicleActions(vehicle);
   },
 
   vehicleImg(vehicle) {
-    const slug = `${vehicle.marque || ""}-${vehicle.modele || ""}`
+    let src = vehicle.photoUrl;
+    if (!src) {
+      const slug = `${vehicle.marque || ""}-${vehicle.modele || ""}`
         .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "");
+      src = `/images/vehicules/${slug}.jpg`;
+    }
+    return `<img src="${this.esc(src)}"
+                 alt="${this.esc(`${vehicle.marque || ""} ${vehicle.modele || ""}`)}"
+                 loading="lazy" onerror="this.remove()">`;
+  },
 
-    return `
-        <img
-            src="/images/${slug}.jpg"
-            alt="${vehicle.marque || ""} ${vehicle.modele || ""}"
-            loading="lazy"
-            onerror="
-                if (!this.dataset.fallback) {
-                    this.dataset.fallback = '1';
-                    this.src = '/images/vehicules/${slug}.jpg';
-                } else {
-                    this.style.display = 'none';
-                }
-            "
-        >
+  isAdmin() {
+    return Api.user?.role === "ADMIN";
+  },
+
+  esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  },
+
+  bindAdminVehicleActions(vehicle) {
+    document.getElementById("editVehicle")?.addEventListener("click", () => this.vehicleForm(vehicle));
+    document.getElementById("deleteVehicle")?.addEventListener("click", async () => {
+      if (!confirm(`Supprimer définitivement ${vehicle.marque} ${vehicle.modele} (${vehicle.immatriculation}) ?`)) return;
+      try {
+        await Api.request(`/api/vehicules/${vehicle.idVehicule}`, { method: "DELETE" });
+        this.go("vehicles");
+      } catch (error) {
+        alert(error.status === 409
+          ? "Impossible de supprimer ce véhicule : il est lié à des réservations ou des maintenances. Passez-le plutôt en MAINTENANCE."
+          : error.message);
+      }
+    });
+  },
+
+  async vehicleForm(vehicle = null, notice = "") {
+    const element = document.getElementById("page");
+    const editing = Boolean(vehicle);
+    element.innerHTML = `<div class="loading">Chargement…</div>`;
+
+    let agences = [];
+    let equipements = [];
+    try {
+      [agences, equipements] = await Promise.all([
+        Api.request("/api/agences"),
+        Api.request("/api/equipements"),
+      ]);
+    } catch (error) {
+      return this.endpointUnavailable(element, error, "/api/agences");
+    }
+
+    const v = vehicle || { statut: "DISPONIBLE", categorie: "CITADINE", equipements: [] };
+    const selected = new Set((v.equipements || []).map((e) => e.idEquipement));
+    const option = (value, current) =>
+      `<option value="${value}" ${value === current ? "selected" : ""}>${value}</option>`;
+
+    element.innerHTML = `
+      <div class="section-head">
+        <div>
+          <h2>${editing ? "Modifier le véhicule" : "Ajouter un véhicule"}</h2>
+          <p class="muted">${editing
+            ? this.esc(`${v.marque} ${v.modele} · ${v.immatriculation}`)
+            : "Nouveau véhicule au catalogue."}</p>
+        </div>
+        <button class="btn secondary" id="formBack">← Retour</button>
+      </div>
+
+      <form class="card form-card" id="vehicleForm">
+        <div class="form-grid">
+          <div class="field">
+            <label for="f-immat">Immatriculation</label>
+            <input id="f-immat" maxlength="20" required placeholder="AB-123-CD" value="${this.esc(v.immatriculation)}">
+          </div>
+          <div class="field">
+            <label for="f-tarif">Tarif journalier (€)</label>
+            <input id="f-tarif" type="number" min="0.01" step="0.01" required value="${this.esc(v.tarifJournalier)}">
+          </div>
+          <div class="field">
+            <label for="f-marque">Marque</label>
+            <input id="f-marque" maxlength="50" required value="${this.esc(v.marque)}">
+          </div>
+          <div class="field">
+            <label for="f-modele">Modèle</label>
+            <input id="f-modele" maxlength="50" required value="${this.esc(v.modele)}">
+          </div>
+          <div class="field">
+            <label for="f-categorie">Catégorie</label>
+            <select id="f-categorie">
+              ${["CITADINE", "BERLINE", "SUV", "UTILITAIRE"].map((c) => option(c, v.categorie)).join("")}
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-statut">Statut</label>
+            <select id="f-statut">
+              ${["DISPONIBLE", "LOUE", "MAINTENANCE"].map((s) => option(s, v.statut)).join("")}
+            </select>
+          </div>
+          <div class="field full-row">
+            <label for="f-agence">Agence</label>
+            <select id="f-agence">
+              <option value="">— Aucune —</option>
+              ${(agences || []).map((a) => `
+                <option value="${a.idAgence}" ${a.idAgence === v.agence?.idAgence ? "selected" : ""}>
+                  ${this.esc(a.nom)} (${this.esc(a.ville)})
+                </option>`).join("")}
+            </select>
+          </div>
+          <div class="field full-row">
+            <label>Équipements</label>
+            <div class="checks">
+              ${(equipements || []).map((e) => `
+                <label class="check">
+                  <input type="checkbox" name="equip" value="${e.idEquipement}" ${selected.has(e.idEquipement) ? "checked" : ""}>
+                  ${this.esc(e.libelle)}
+                </label>`).join("")}
+            </div>
+          </div>
+          <div class="field full-row">
+            <label for="f-photo">Photo (JPG, PNG ou WEBP, 5 Mo max)</label>
+            <div class="photo-edit">
+              <div class="photo-preview" id="photoPreview">🚗${editing ? this.vehicleImg(v) : ""}</div>
+              <div class="photo-inputs">
+                <input id="f-photo" type="file" accept="image/jpeg,image/png,image/webp">
+                ${v.photoUrl ? `
+                  <label class="check"><input type="checkbox" id="f-photo-remove"> Supprimer la photo actuelle</label>` : ""}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="formMessage">${notice ? `<div class="alert error">${this.esc(notice)}</div>` : ""}</div>
+
+        <div class="form-actions">
+          <button type="button" class="btn secondary" id="formCancel">Annuler</button>
+          <button class="btn primary" id="formSubmit">${editing ? "Enregistrer" : "Ajouter"}</button>
+        </div>
+      </form>
     `;
+
+    const back = () => (editing ? this.vehicleDetail(vehicle) : this.go("vehicles"));
+    document.getElementById("formBack").onclick = back;
+    document.getElementById("formCancel").onclick = back;
+
+    document.getElementById("f-photo").onchange = (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      document.getElementById("photoPreview").innerHTML =
+        `🚗<img src="${URL.createObjectURL(file)}" alt="Aperçu">`;
+    };
+
+    document.getElementById("vehicleForm").onsubmit = async (event) => {
+      event.preventDefault();
+      const button = document.getElementById("formSubmit");
+      const message = document.getElementById("formMessage");
+      const value = (id) => document.getElementById(id).value.trim();
+      button.disabled = true;
+      message.innerHTML = "";
+
+      const body = {
+        immatriculation: value("f-immat"),
+        marque: value("f-marque"),
+        modele: value("f-modele"),
+        categorie: value("f-categorie"),
+        tarifJournalier: Number(value("f-tarif")),
+        statut: value("f-statut"),
+        idAgence: value("f-agence") ? Number(value("f-agence")) : null,
+        equipementIds: [...document.querySelectorAll('input[name="equip"]:checked')]
+          .map((box) => Number(box.value)),
+      };
+
+      // 1) Données du véhicule
+      let saved;
+      try {
+        saved = await Api.request(
+          editing ? `/api/vehicules/${vehicle.idVehicule}` : "/api/vehicules",
+          { method: editing ? "PUT" : "POST", body }
+        );
+      } catch (error) {
+        button.disabled = false;
+        message.innerHTML = `<div class="alert error">${this.esc(error.message)}</div>`;
+        return;
+      }
+
+      // 2) Photo (envoi séparé)
+      try {
+        const file = document.getElementById("f-photo").files[0];
+        if (file) {
+          const data = new FormData();
+          data.append("file", file);
+          saved = await Api.request(`/api/vehicules/${saved.idVehicule}/photo`, { method: "POST", body: data });
+        } else if (document.getElementById("f-photo-remove")?.checked) {
+          saved = await Api.request(`/api/vehicules/${saved.idVehicule}/photo`, { method: "DELETE" });
+        }
+      } catch (error) {
+        // Le véhicule est enregistré : on le rouvre en modification au lieu de le recréer.
+        return this.vehicleForm(saved, `Véhicule enregistré, mais la photo n'a pas pu être envoyée : ${error.message}`);
+      }
+
+      this.vehicleDetail(saved);
+    };
   },
   today() {
     return new Date().toLocaleDateString("sv-SE"); // AAAA-MM-JJ, date locale
