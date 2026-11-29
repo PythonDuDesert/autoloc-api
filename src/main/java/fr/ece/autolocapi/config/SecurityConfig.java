@@ -78,18 +78,12 @@ public class SecurityConfig {
 
     @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
-
-        JwtAuthenticationConverter converter =
-                new JwtAuthenticationConverter();
-
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
-
             String role = jwt.getClaimAsString("role");
-
             if (role == null || role.isBlank()) {
                 return List.of();
             }
-
             return List.of(
                     new SimpleGrantedAuthority("ROLE_" + role)
             );
